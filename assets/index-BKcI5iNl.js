@@ -154,13 +154,16 @@ Error generating stack: `+a.message+`
           width: 100%;
           max-width: 600px;
           height: 85vh;
-          border-bottom-left-radius: 0;
-          border-bottom-right-radius: 0;
+          border-top-left-radius: 24px;
+          border-top-right-radius: 24px;
           display: flex;
           flex-direction: column;
-          background: #fff; /* Fallback for glass */
-          background: var(--color-glass-bg);
+          background: #1e1e24; /* Solid fallback */
+          background: rgba(30, 30, 36, 0.95); /* Darker glass base */
+          backdrop-filter: blur(12px);
+          box-shadow: 0 -4px 24px rgba(0,0,0,0.4);
           animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+          color: #fff;
         }
 
         @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -181,7 +184,7 @@ Error generating stack: `+a.message+`
           border: none;
           outline: none;
           flex: 1;
-          color: var(--color-text-main);
+          color: #fff;
         }
 
         .modal-body {
@@ -197,10 +200,11 @@ Error generating stack: `+a.message+`
           display: flex;
           align-items: center;
           gap: 8px;
-          font-size: 14px;
-          font-weight: 600;
-          color: var(--color-text-muted);
+          font-size: 13px;
+          font-weight: 500;
+          color: rgba(255, 255, 255, 0.6);
           margin-bottom: 8px;
+          letter-spacing: 0.02em;
         }
 
         .time-tracking-grid {
@@ -233,15 +237,21 @@ Error generating stack: `+a.message+`
         }
 
         .date-input, .details-input {
-
-        .date-input, .details-input {
           width: 100%;
-          padding: 12px;
-          border-radius: var(--radius-sm);
-          border: 1px solid var(--color-border);
-          background: rgba(255,255,255,0.5);
+          padding: 14px;
+          border-radius: 12px;
+          border: 1px solid rgba(255,255,255,0.1);
+          background: rgba(0, 0, 0, 0.2);
+          color: #fff;
           outline: none;
-          font-size: 15px;
+          font-size: 16px;
+          transition: border-color 0.2s, background 0.2s;
+          color-scheme: dark; /* Forces native date picker to be dark */
+        }
+
+        .date-input:focus, .details-input:focus {
+          border-color: var(--color-primary);
+          background: rgba(0, 0, 0, 0.3);
         }
 
         .details-input {
@@ -282,8 +292,9 @@ Error generating stack: `+a.message+`
           background: transparent;
           border: none;
           outline: none;
-          font-size: 15px;
-          color: var(--color-text-main);
+          font-size: 16px;
+          color: #fff;
+          padding: 8px 0;
         }
 
         .subtask-input.completed {
@@ -305,6 +316,7 @@ Error generating stack: `+a.message+`
           outline: none;
           flex: 1;
           font-size: 15px;
+          color: #fff;
         }
 
         .modal-footer {
