@@ -1,0 +1,1 @@
+if('serviceWorker' in navigator) {window.addEventListener('load', () => {navigator.serviceWorker.register('/line-task-app/sw.js', { scope: '/line-task-app/' })})}
