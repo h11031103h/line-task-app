@@ -352,10 +352,8 @@ LINEに貼り付けて送信してください。`)}catch(ye){console.error("Fal
 
         .install-floating-btn {
           position: fixed;
-          top: 16px;
-          right: 16px; /* Top Right outside of header flow? Or maybe just above? */
-          /* User said "outside frame", so fixed position works well. 
-             If header is centered or max-width, this stays in corner. */
+          top: 10px;
+          right: 16px; 
           z-index: 200;
           display: flex;
           align-items: center;
@@ -380,6 +378,7 @@ LINEに貼り付けて送信してください。`)}catch(ye){console.error("Fal
           align-items: center;
           padding: 16px 20px;
           margin-bottom: 20px;
+          margin-top: 50px; /* Space for the floating button */
           border-radius: var(--radius-lg);
         }
 
