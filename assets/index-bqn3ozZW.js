@@ -241,12 +241,16 @@ Error generating stack: `+a.message+`
           padding: 14px;
           border-radius: 12px;
           border: 1px solid rgba(255,255,255,0.1);
-          background: rgba(0, 0, 0, 0.2);
+          background: rgba(255, 255, 255, 0.05); /* Lighter dark background */
           color: #fff;
           outline: none;
           font-size: 16px;
           transition: border-color 0.2s, background 0.2s;
-          color-scheme: dark; /* Forces native date picker to be dark */
+          color-scheme: dark; 
+          text-align: left; /* Force left align for iOS date inputs */
+          -webkit-appearance: none; /* remove default iOS styling */
+          appearance: none;
+          line-height: normal; /* Ensure text is centered vertically */
         }
 
         .date-input:focus, .details-input:focus {
