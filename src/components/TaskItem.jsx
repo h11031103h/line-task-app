@@ -1,7 +1,7 @@
 import React from 'react';
 import { Check, Circle, Calendar, ChevronRight } from 'lucide-react';
 
-const TaskItem = ({ task, onToggle, onClick, style, dragHandleProps }) => {
+const TaskItem = ({ task, onToggle, onClick, style }) => {
   const { id, title, completed, dueDate, details, subtasks } = task;
 
   const completedSubtasks = subtasks?.filter(st => st.completed).length || 0;
