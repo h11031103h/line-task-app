@@ -1,376 +1,396 @@
-import React, { useState, useEffect } from 'react';
-import { Plus, Share2, CheckCheck } from 'lucide-react';
-import {
-  DndContext,
-  closestCenter,
-  KeyboardSensor,
-  PointerSensor,
-  TouchSensor,
-  useSensor,
-  useSensors,
-  DragOverlay
-} from '@dnd-kit/core';
-import {
-  arrayMove,
-  sortableKeyboardCoordinates,
-} from '@dnd-kit/sortable';
-import { format, isToday, parseISO, startOfToday } from 'date-fns';
-import { ja } from 'date-fns/locale';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Bot, ExternalLink, RefreshCw } from 'lucide-react';
 
-import TaskList from './components/TaskList';
-import TaskDetailModal from './components/TaskDetailModal';
-import SortableTaskItem from './components/SortableTaskItem'; // For Overlay
-import TaskItem from './components/TaskItem'; // For Overlay content
-import { getUrlState, updateUrlState, encodeState } from './utils/urlSync';
+const CATEGORY_CONFIG = [
+  {
+    key: 'official',
+    title: 'AI公式アップデート',
+    subtitle: '主要AI企業の公式発表',
+    feeds: [
+      { name: 'OpenAI News', url: 'https://openai.com/news/rss.xml' },
+      { name: 'Google AI Blog', url: 'https://blog.google/technology/ai/rss/' },
+      { name: 'Meta AI Blog', url: 'https://ai.meta.com/blog/rss/' }
+    ]
+  },
+  {
+    key: 'business',
+    title: 'AIビジネス活用',
+    subtitle: '企業導入・業務変革',
+    feeds: [
+      { name: 'VentureBeat AI', url: 'https://venturebeat.com/category/ai/feed/' },
+      { name: 'The Verge AI', url: 'https://www.theverge.com/rss/ai-artificial-intelligence/index.xml' }
+    ]
+  },
+  {
+    key: 'solution',
+    title: 'AIソリューション',
+    subtitle: 'SaaS・開発実装トレンド',
+    feeds: [
+      { name: 'TechCrunch AI', url: 'https://techcrunch.com/category/artificial-intelligence/feed/' },
+      { name: 'InfoQ AI', url: 'https://www.infoq.com/ai-ml-data-eng/feed/' }
+    ]
+  },
+  {
+    key: 'marketing',
+    title: 'マーケティング × AI',
+    subtitle: '広告・CRM・コンテンツ最適化',
+    feeds: [
+      { name: 'Search Engine Land', url: 'https://searchengineland.com/feed' },
+      { name: 'HubSpot Blog', url: 'https://blog.hubspot.com/marketing/rss.xml' }
+    ]
+  },
+  {
+    key: 'economy',
+    title: '経済・マクロ',
+    subtitle: '投資・雇用・政策動向',
+    feeds: [
+      { name: 'Reuters Business', url: 'https://www.reutersagency.com/feed/?best-topics=business-finance&post_type=best' },
+      { name: 'World Economic Forum', url: 'https://www.weforum.org/feeds/latest' }
+    ]
+  },
+  {
+    key: 'policy',
+    title: '規制・ガバナンス',
+    subtitle: '法規制・倫理・監督',
+    feeds: [
+      { name: 'OECD AI', url: 'https://oecd.ai/en/wonk/rss' },
+      { name: 'NIST News', url: 'https://www.nist.gov/news-events/news/rss.xml' }
+    ]
+  },
+  {
+    key: 'startup',
+    title: 'スタートアップ・資金調達',
+    subtitle: '新興企業・VC動向',
+    feeds: [
+      { name: 'Crunchbase News', url: 'https://news.crunchbase.com/feed/' },
+      { name: 'EU-Startups', url: 'https://www.eu-startups.com/feed/' }
+    ]
+  },
+  {
+    key: 'japan',
+    title: '国内AIトレンド',
+    subtitle: '日本企業・行政・活用事例',
+    feeds: [
+      { name: 'Publickey', url: 'https://www.publickey1.jp/atom.xml' },
+      { name: 'CodeZine', url: 'https://codezine.jp/rss/new/20/index.xml' }
+    ]
+  }
+];
+
+const FALLBACK_NEWS = Object.fromEntries(
+  CATEGORY_CONFIG.map((category) => [
+    category.key,
+    [
+      {
+        title: `${category.title}の注目トピックを解析中`,
+        link: '#',
+        source: 'Today’s TOPIC Editorial Desk',
+        pubDate: 'Latest'
+      },
+      {
+        title: `${category.title}の最新ニュース取得を継続しています`,
+        link: '#',
+        source: 'Today’s TOPIC Editorial Desk',
+        pubDate: 'Latest'
+      },
+      {
+        title: `${category.title}で注目される課題と機会を整理中`,
+        link: '#',
+        source: 'Today’s TOPIC Editorial Desk',
+        pubDate: 'Latest'
+      },
+      {
+        title: `${category.title}の実装インパクトを分析中`,
+        link: '#',
+        source: 'Today’s TOPIC Editorial Desk',
+        pubDate: 'Latest'
+      },
+      {
+        title: `${category.title}の次の一手を展望中`,
+        link: '#',
+        source: 'Today’s TOPIC Editorial Desk',
+        pubDate: 'Latest'
+      }
+    ]
+  ])
+);
+
+const AI_DOCTOR_PERSONA =
+  'AI博士は常にメタ視点で未来志向。表面的なニュースをそのまま受け取らず、構造的な問題を発見し、実装可能な解決法へ落とし込む。';
+
+const stripHtml = (value = '') => value.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+
+const parseFeedItems = (xmlText) => {
+  const xml = new DOMParser().parseFromString(xmlText, 'text/xml');
+  const items = [...xml.querySelectorAll('item, entry')];
+
+  return items.slice(0, 8).map((item) => {
+    const title = stripHtml(item.querySelector('title')?.textContent) || 'タイトルなし';
+    const linkNode = item.querySelector('link');
+    const link =
+      linkNode?.getAttribute('href') ||
+      linkNode?.textContent ||
+      item.querySelector('id')?.textContent ||
+      '#';
+    const pubDate =
+      item.querySelector('pubDate')?.textContent ||
+      item.querySelector('updated')?.textContent ||
+      item.querySelector('published')?.textContent ||
+      '';
+    const summary = stripHtml(
+      item.querySelector('description')?.textContent ||
+      item.querySelector('summary')?.textContent ||
+      item.querySelector('content')?.textContent ||
+      ''
+    );
+
+    return {
+      title,
+      link,
+      summary,
+      pubDate: pubDate ? new Date(pubDate).toLocaleDateString('ja-JP') : '最新',
+      source: stripHtml(item.querySelector('source')?.textContent || '')
+    };
+  });
+};
+
+const fetchFeed = async (feedUrl) => {
+  const proxiedUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(feedUrl)}`;
+  const response = await fetch(proxiedUrl);
+  if (!response.ok) throw new Error(`Failed feed fetch: ${feedUrl}`);
+  const text = await response.text();
+  return parseFeedItems(text);
+};
+
+const getAiComment = (categoryTitle, title, index) => {
+  const templates = [
+    `AI博士: 「${categoryTitle}」は短期最適化より再利用可能な仕組み化が鍵。`,
+    `AI博士: 「${title}」は単発導入ではなく、データ循環設計まで見据えるべきです。`,
+    'AI博士: 成果KPIだけでなく、失敗コストを減らすガードレール設計が重要です。',
+    'AI博士: 競争優位はモデル性能差より、現場オペレーション統合の速度で決まります。',
+    'AI博士: 次の論点は「誰が意思決定し、どの指標で改善を回すか」です。'
+  ];
+  return templates[index % templates.length];
+};
+
+const buildLongAnalysis = (category, article) => {
+  const base = `
+【AI博士のメタ分析】
+このニュース「${article.title}」を単体の出来事として見ると、技術トピックか業界トレンドの一部に見えます。しかしメタ視点で見ると、本質は「${category.title}」領域における意思決定構造の変化です。つまり、何が新しいかではなく、誰がどの前提で価値判断を下すかが更新されています。
+
+第一に、問題発見の観点です。多くの組織はAI導入を機能比較で判断しがちですが、実際の失敗要因は導入後の運用設計不足です。具体的には、責任分解点の曖昧さ、データ更新の遅れ、評価指標の分断が同時発生し、成果が再現できなくなります。このニュースの背後でも同様に、技術選定よりオペレーション設計がボトルネックになっている可能性が高いと考えられます。
+
+第二に、未来志向の視点です。今後12〜24か月で価値を生む企業は、モデルそのものより「連携基盤」「検証基盤」「監視基盤」を先に整えます。たとえば、企画・開発・法務・現場が同じ指標を見て改善を回せる体制を持つ組織は、外部環境の変化に対しても素早く適応できます。逆に、導入成果を短期KPIの一点でしか測れない組織は、改善余地を見失い、コストだけが積み上がります。
+
+第三に、解決法です。推奨は3段階です。
+(1) 観測: この領域で何が起きているかを、技術・市場・規制の3軸で毎週定点観測する。
+(2) 実験: 1〜2週間で終わる小さな実験を複数同時に回し、成功/失敗条件を明文化する。
+(3) 実装: 成功施策を人依存にせず、ワークフロー・ガイドライン・監視指標へ落とし込む。
+この循環を確立すれば、ニュースに反応するだけの受け身から、ニュースを機会化する攻めの意思決定へ転換できます。
+
+結論として、このニュースの価値は「今何が起きたか」以上に「次に何を設計すべきか」を示している点にあります。AI博士としては、組織の競争力は技術トレンドの把握量ではなく、問題発見と解決実装の回転数で決まると見ます。したがって、今この時点で優先すべきは、導入対象の選定よりも、学習可能な運用プロトコルの構築です。これが中長期で最も再現性の高い勝ち筋です。
+  `.trim();
+
+  return `${AI_DOCTOR_PERSONA}\n\n${base}`;
+};
 
 function App() {
-  const [tasks, setTasks] = useState([]);
-  const [newTaskTitle, setNewTaskTitle] = useState('');
-  const [selectedTask, setSelectedTask] = useState(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [activeId, setActiveId] = useState(null); // For DragOverlay
+  const [newsByCategory, setNewsByCategory] = useState({});
+  const [loading, setLoading] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const [activeCategoryKey, setActiveCategoryKey] = useState(null);
+  const [activeArticle, setActiveArticle] = useState(null);
 
-  // Initialize from URL or LocalStorage
-  useEffect(() => {
-    const fromUrl = getUrlState();
-    if (fromUrl && Array.isArray(fromUrl)) {
-      setTasks(fromUrl);
-    } else {
-      const local = localStorage.getItem('line-tasks');
-      if (local) {
-        try {
-          setTasks(JSON.parse(local));
-        } catch (e) { }
-      }
+  const loadNews = async () => {
+    setLoading(true);
+    const next = {};
+
+    for (const category of CATEGORY_CONFIG) {
+      const results = await Promise.allSettled(
+        category.feeds.map(async (feed) => {
+          const items = await fetchFeed(feed.url);
+          return items.map((item) => ({ ...item, source: item.source || feed.name }));
+        })
+      );
+
+      const merged = results
+        .filter((entry) => entry.status === 'fulfilled')
+        .flatMap((entry) => entry.value)
+        .filter((item) => item.title && item.link);
+
+      next[category.key] = merged.length > 0 ? merged.slice(0, 12) : FALLBACK_NEWS[category.key];
     }
+
+    setNewsByCategory(next);
+    setLastUpdated(new Date());
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadNews();
+    }, 0);
+
+    return () => clearTimeout(timer);
   }, []);
 
-  // Update URL and LS when tasks change
-  useEffect(() => {
-    updateUrlState(tasks);
-    localStorage.setItem('line-tasks', JSON.stringify(tasks));
-  }, [tasks]);
+  const readableUpdatedAt = useMemo(() => {
+    if (!lastUpdated) return '取得中...';
+    return lastUpdated.toLocaleString('ja-JP', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  }, [lastUpdated]);
 
-  const addTask = (e) => {
-    e.preventDefault();
-    if (!newTaskTitle.trim()) return;
-
-    // Default to Today
-    const todayStr = format(startOfToday(), 'yyyy-MM-dd');
-
-    const newTask = {
-      id: crypto.randomUUID(),
-      title: newTaskTitle,
-      completed: false,
-      details: '',
-      subtasks: [],
-      dueDate: todayStr, // Default to Today
-      createdAt: new Date().toISOString()
-    };
-
-    setTasks([newTask, ...tasks]);
-    setNewTaskTitle('');
-  };
-
-  const toggleTask = (id) => {
-    setTasks(tasks.map(t =>
-      t.id === id ? { ...t, completed: !t.completed } : t
-    ));
-  };
-
-  const updateTask = (updatedTask) => {
-    setTasks(tasks.map(t =>
-      t.id === updatedTask.id ? updatedTask : t
-    ));
-    if (selectedTask?.id === updatedTask.id) {
-      setSelectedTask(updatedTask);
-    }
-  };
-
-  const deleteTask = (id) => {
-    setTasks(tasks.filter(t => t.id !== id));
-  };
-
-  const openDetails = (task) => {
-    setSelectedTask(task);
-    setIsModalOpen(true);
-  };
-
-  // Grouping Logic
-  const todayTasks = tasks.filter(t => t.dueDate && isToday(parseISO(t.dueDate)));
-  const otherTasks = tasks.filter(t => !t.dueDate || !isToday(parseISO(t.dueDate)));
-
-  // Drag & Drop Sensors
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 5 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  const activeCategory = useMemo(
+    () => CATEGORY_CONFIG.find((category) => category.key === activeCategoryKey) || null,
+    [activeCategoryKey]
   );
 
-  const handleDragStart = (event) => {
-    setActiveId(event.active.id);
-  };
+  const activeCategoryNews = activeCategory
+    ? (newsByCategory[activeCategory.key] || FALLBACK_NEWS[activeCategory.key]).slice(0, 5)
+    : [];
 
-  const handleDragEnd = (event) => {
-    const { active, over } = event;
-    setActiveId(null);
+  if (activeArticle && activeCategory) {
+    return (
+      <div className="vogue-layout">
+        <header className="hero compact">
+          <button className="back-btn" onClick={() => setActiveArticle(null)}>
+            <ArrowLeft size={16} />
+            カテゴリへ戻る
+          </button>
+          <p className="kicker">{activeCategory.title}</p>
+          <h1 className="detail-title">{activeArticle.title}</h1>
+          <p className="detail-meta">{activeArticle.source} ・ {activeArticle.pubDate}</p>
+        </header>
 
-    if (!over) return;
+        <main className="detail-body">
+          <article className="detail-card">
+            <h2>ニュースの全貌</h2>
+            <p>
+              {activeArticle.summary ||
+                '本記事は現在、外部ソースの要約情報が限定的です。詳細は原文リンクで確認してください。'}
+            </p>
+            <p>
+              本ニュースは{activeCategory.title}領域の変化を示すシグナルであり、短期的な話題性だけでなく、
+              事業構造・組織能力・規制適応の3観点で読むことが重要です。現場運用へ落とすときは、導入対象の明確化、
+              データフローの整備、評価指標の統一をセットで設計してください。
+            </p>
+            <a href={activeArticle.link} target="_blank" rel="noreferrer" className="source-link">
+              原文を開く
+              <ExternalLink size={14} />
+            </a>
+          </article>
 
-    const activeId = active.id;
-    const overId = over.id;
+          <article className="detail-card analysis">
+            <h2>
+              <Bot size={18} /> AI博士の分析コメント（1000文字以上）
+            </h2>
+            <p>{buildLongAnalysis(activeCategory, activeArticle)}</p>
+          </article>
+        </main>
+      </div>
+    );
+  }
 
-    // Find which list the active item belongs to
-    const isTodayActive = todayTasks.find(t => t.id === activeId);
+  if (activeCategory) {
+    return (
+      <div className="vogue-layout">
+        <header className="hero compact">
+          <button className="back-btn" onClick={() => setActiveCategoryKey(null)}>
+            <ArrowLeft size={16} />
+            トップへ戻る
+          </button>
+          <p className="kicker">CATEGORY VIEW</p>
+          <h1>{activeCategory.title}</h1>
+          <p className="lead">{activeCategory.subtitle} / 最新ニュースとAI博士コメントを常時5件表示</p>
+        </header>
 
-    // Find which list the over item belongs to (or if over a container)
-    let isTodayOver = todayTasks.find(t => t.id === overId);
-    let isOtherOver = otherTasks.find(t => t.id === overId);
-
-    // If dropped on empty placeholder/container
-    if (overId === 'today-list') isTodayOver = true;
-    if (overId === 'other-list') isOtherOver = true;
-
-    if (activeId !== overId) {
-      let newTasks = [...tasks];
-
-      // Moving between lists?
-      if ((isTodayActive && (isOtherOver || overId === 'other-list')) ||
-        (!isTodayActive && (isTodayOver || overId === 'today-list'))) {
-
-        // Toggle date
-        newTasks = newTasks.map(t => {
-          if (t.id === activeId) {
-            if (isTodayActive) {
-              // Moving FROM Today TO Other -> Clear Date (or future logic, for now clear)
-              return { ...t, dueDate: null };
-            } else {
-              // Moving FROM Other TO Today -> Set Today
-              return { ...t, dueDate: format(startOfToday(), 'yyyy-MM-dd') };
-            }
-          }
-          return t;
-        });
-      }
-
-      const oldIndex = tasks.findIndex((t) => t.id === activeId);
-      const newIndex = tasks.findIndex((t) => t.id === overId);
-
-      if (oldIndex !== -1 && newIndex !== -1) {
-        newTasks = arrayMove(newTasks, oldIndex, newIndex);
-      }
-
-      setTasks(newTasks);
-    }
-  };
-
-  const shareList = async () => {
-    const todayListText = todayTasks.length > 0
-      ? todayTasks.map(t => `・${t.title} ${t.completed ? '(完了)' : ''}`).join('\n')
-      : '・(なし)';
-
-    const dateHeader = format(new Date(), 'M月d日 (E)', { locale: ja });
-
-    // Generate fresh URL from current state to ensure accuracy
-    const currentHash = encodeState(tasks);
-    const shareUrl = `${window.location.protocol}//${window.location.host}${window.location.pathname}#${currentHash}`;
-
-    // Construct the message text
-    const text = `
-📅 *Task サマリー*
-
-今日の予定 (${dateHeader}):
-${todayListText}
-
-アプリを開く:
-${shareUrl}
-    `.trim();
-
-    // Helper to copy to clipboard
-    const copyToClipboard = () => {
-      navigator.clipboard.writeText(text).then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-        alert('クリップボードにコピーしました！\nLINEに貼り付けて送信してください。');
-      }).catch(err => {
-        console.error('Copy failed', err);
-        // Fallback for some browsers if writeText fails
-        const textArea = document.createElement("textarea");
-        textArea.value = text;
-        document.body.appendChild(textArea);
-        textArea.focus();
-        textArea.select();
-        try {
-          document.execCommand('copy');
-          setCopied(true);
-          setTimeout(() => setCopied(false), 2000);
-          alert('クリップボードにコピーしました！\nLINEに貼り付けて送信してください。');
-        } catch (e) {
-          console.error('Fallback copy failed', e);
-          alert('コピーに失敗しました。');
-        }
-        document.body.removeChild(textArea);
-      });
-    };
-
-    // Try native share first, then fall back to clipboard
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: 'Task サマリー',
-          text: text,
-          url: shareUrl
-        });
-      } catch (err) {
-        console.log('Share canceled or failed, falling back to copy', err);
-        copyToClipboard();
-      }
-    } else {
-      copyToClipboard();
-    }
-  };
-
-  const activeTask = tasks.find(t => t.id === activeId);
+        <main className="category-detail-list">
+          {activeCategoryNews.map((item, idx) => (
+            <button
+              key={`${activeCategory.key}-${idx}`}
+              type="button"
+              className="detail-news-item"
+              onClick={() => setActiveArticle(item)}
+            >
+              <h3>{item.title}</h3>
+              <div className="news-meta">
+                <span>{item.source || 'Unknown'}</span>
+                <span>{item.pubDate}</span>
+              </div>
+              <p className="ai-comment">
+                <Bot size={14} />
+                <span>{getAiComment(activeCategory.title, item.title, idx)}</span>
+              </p>
+            </button>
+          ))}
+        </main>
+      </div>
+    );
+  }
 
   return (
-    <div className="app-container">
-      <header className="app-header glass-panel">
-        <h1>タスク</h1>
-        <button className="icon-btn share-btn" onClick={shareList}>
-          {copied ? <CheckCheck size={20} color="green" /> : <Share2 size={20} />}
-        </button>
+    <div className="vogue-layout">
+      <header className="hero">
+        <div className="hero-topline">
+          <p className="kicker">EDITORIAL AI DIGEST</p>
+          <span className="issue">VOL. 02</span>
+        </div>
+        <h1>Today’s TOPIC</h1>
+        <div className="hero-body">
+          <p className="lead">
+            8つの大カテゴリから、各領域のメイン注目ニュースを表示。カテゴリに入ると最新5件とAI博士コメント、
+            さらに記事タップで全貌と長文分析へ進めます。
+          </p>
+          <div className="meta-panel">
+            <p>最終更新: {readableUpdatedAt}</p>
+            <button className="refresh-btn" onClick={loadNews} disabled={loading}>
+              <RefreshCw size={16} className={loading ? 'spin' : ''} />
+              Refresh
+            </button>
+          </div>
+        </div>
       </header>
 
-      <main className="app-content">
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          onDragStart={handleDragStart}
-          onDragEnd={handleDragEnd}
-        >
-          <TaskList
-            id="today-list"
-            title="今日の予定"
-            tasks={todayTasks}
-            onToggle={toggleTask}
-            onClick={openDetails}
-          />
+      <main className="category-grid eight">
+        {CATEGORY_CONFIG.map((category, categoryIndex) => {
+          const categoryNews = newsByCategory[category.key] || FALLBACK_NEWS[category.key];
+          const headline = categoryNews[0];
 
-          <TaskList
-            id="other-list"
-            title="一般・今後の予定"
-            tasks={otherTasks}
-            onToggle={toggleTask}
-            onClick={openDetails}
-          />
-
-          <DragOverlay>
-            {activeTask ? (
-              <div style={{ transform: 'scale(1.05)' }}>
-                <TaskItem task={activeTask} />
+          return (
+            <button
+              type="button"
+              key={category.key}
+              className="category-card"
+              onClick={() => {
+                setActiveCategoryKey(category.key);
+                setActiveArticle(null);
+              }}
+            >
+              <div className="category-head">
+                <span className="category-index">0{categoryIndex + 1}</span>
+                <div>
+                  <h2>{category.title}</h2>
+                  <p>{category.subtitle}</p>
+                </div>
               </div>
-            ) : null}
-          </DragOverlay>
-        </DndContext>
+
+              <div className="featured-block">
+                <p className="featured-label">MAIN TOPIC</p>
+                <h3>{headline?.title}</h3>
+                <div className="news-meta">
+                  <span>{headline?.source || 'Unknown'}</span>
+                  <span>{headline?.pubDate || '最新'}</span>
+                </div>
+              </div>
+            </button>
+          );
+        })}
       </main>
-
-      <form className="add-task-bar glass-panel" onSubmit={addTask}>
-        <input
-          value={newTaskTitle}
-          onChange={(e) => setNewTaskTitle(e.target.value)}
-          placeholder="新しいタスク (今日の予定に追加)..."
-          className="add-input"
-        />
-        <button type="submit" className="add-btn btn-primary">
-          <Plus size={24} />
-        </button>
-      </form>
-
-      <TaskDetailModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        task={selectedTask}
-        onUpdate={updateTask}
-        onDelete={deleteTask}
-      />
-
-      <style>{`
-        .app-container {
-          flex: 1;
-          display: flex;
-          flex-direction: column;
-          height: 100vh;
-          max-height: 100vh;
-          overflow: hidden;
-          padding-bottom: 80px; 
-        }
-
-        .app-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          padding: 16px 20px;
-          margin-bottom: 20px;
-          border-radius: var(--radius-lg);
-        }
-
-        .app-header h1 {
-          font-size: 24px;
-          font-weight: 800;
-          background: linear-gradient(135deg, var(--color-primary), #a855f7);
-          -webkit-background-clip: text;
-          -webkit-text-fill-color: transparent;
-        }
-
-        .app-content {
-          flex: 1;
-          overflow-y: auto;
-          padding-bottom: 20px;
-          -webkit-overflow-scrolling: touch;
-        }
-
-        .add-task-bar {
-          position: fixed;
-          bottom: 20px;
-          left: 50%;
-          transform: translateX(-50%);
-          width: calc(100% - 40px);
-          max-width: 560px;
-          padding: 8px;
-          display: flex;
-          gap: 10px;
-          z-index: 100;
-        }
-
-        .add-input {
-          flex: 1;
-          background: transparent;
-          border: none;
-          padding: 0 12px;
-          font-size: 16px;
-          outline: none;
-          color: var(--color-text-main);
-        }
-
-        .add-btn {
-          width: 48px;
-          height: 48px;
-          border-radius: 12px;
-          padding: 0;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
-        }
-
-        @media (min-width: 600px) {
-          .app-container {
-            height: auto;
-            min-height: 80vh;
-          }
-        }
-      `}</style>
     </div>
   );
 }
